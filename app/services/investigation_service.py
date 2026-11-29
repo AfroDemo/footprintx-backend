@@ -186,7 +186,7 @@ class InvestigationService:
         if aggregated.connectors_failed == aggregated.connectors_queried and aggregated.connectors_queried > 0:
             status = "failed"
         elif aggregated.connectors_failed > 0:
-            status = "partial"
+            status = "completed_with_errors"
         else:
             status = "completed"
 
