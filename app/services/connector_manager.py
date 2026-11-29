@@ -1,0 +1,165 @@
+"""Connector manager — executes enabled connectors concurrently and aggregates results."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+
+from app.connectors import CONNECTOR_CLASSES
+from app.connectors.base import (
+    BaseConnector,
+    ConnectorMetadata,
+    ConnectorResult,
+    IdentifierType,
+    MatchStatus,
+)
+from app.core.config import get_settings
+
+settings = get_settings()
+
+# Depth -> max number of connectors to query
+DEPTH_LIMITS = {
+    "quick": settings.depth_quick_limit,
+    "standard": settings.depth_standard_limit,
+    "deep": settings.depth_deep_limit,
+}
+
+# Connector execution order (username priority first for identifiers)
+CONNECTOR_ORDER = [
+    "github",
+    "keybase",
+    "reddit",
+    "bluesky",
+    "hackernews",
+    "npm",
+    "mastodon",
+]
+
+
+@dataclass
+class ConnectorExecution:
+    metadata: ConnectorMetadata
+    result: ConnectorResult | None = None
+    started_at: float | None = None
+    finished_at: float | None = None
+
+
+@dataclass
+class AggregatedResult:
+    results: list[ConnectorResult] = field(default_factory=list)
+    connectors_queried: int = 0
+    connectors_failed: int = 0
+    total_duration_ms: int = 0
+
+
+class ConnectorManager:
+    """Runs enabled connectors independently and aggregates their results.
+
+    Guarantees:
+      - One connector failure never aborts the others.
+      - Depth limit caps how many connectors run.
+      - All I/O is asynchronous with per-request timeouts.
+    """
+
+    def __init__(self) -> None:
+        self._connectors: dict[str, BaseConnector] = {}
+        self._initialized = False
+
+    def _ensure_initialized(self) -> None:
+        if self._initialized:
+            return
+        for platform, cls in CONNECTOR_CLASSES.items():
+            self._connectors[platform] = cls()  # type: ignore[call-arg]
+        self._initialized = True
+
+    def list_connectors(self) -> list[ConnectorMetadata]:
+        self._ensure_initialized()
+        return [c.metadata for c in self._connectors.values()]
+
+    def get_enabled(self) -> list[BaseConnector]:
+        self._ensure_initialized()
+        return [c for c in self._connectors.values() if c.metadata.enabled]
+
+    async def close(self) -> None:
+        for connector in self._connectors.values():
+            await connector.close()
+
+    async def run(
+        self,
+        identifier_type: IdentifierType,
+        value: str,
+        depth: str = "standard",
+        enabled_only: bool = True,
+    ) -> AggregatedResult:
+        """Run applicable connectors and aggregate results.
+
+        Connectors that don't support the identifier type are skipped.
+        Results are independent — a failure in one does not affect others.
+        """
+        self._ensure_initialized()
+        start = time.monotonic()
+
+        limit = DEPTH_LIMITS.get(depth, settings.depth_standard_limit)
+
+        # Select connectors that support this identifier type, in priority order,
+        # capped by the depth limit.
+        candidates: list[BaseConnector] = []
+        for platform in CONNECTOR_ORDER:
+            connector = self._connectors.get(platform)
+            if connector is None:
+                continue
+            if enabled_only and not connector.metadata.enabled:
+                continue
+            if identifier_type not in connector.metadata.supported_identifier_types:
+                continue
+            candidates.append(connector)
+            if len(candidates) >= limit:
+                break
+
+        # Run all selected connectors concurrently
+        tasks = [
+            asyncio.create_task(self._run_one(connector, identifier_type, value))
+            for connector in candidates
+        ]
+        executions: list[ConnectorExecution] = []
+        for connector, task in zip(candidates, tasks, strict=False):
+            result = await task
+            executions.append(
+                ConnectorExecution(
+                    metadata=connector.metadata,
+                    result=result,
+                )
+            )
+
+        aggregated = AggregatedResult()
+        for execution in executions:
+            aggregated.connectors_queried += 1
+            if execution.result is None:
+                aggregated.connectors_failed += 1
+                continue
+            if execution.result.error:
+                aggregated.connectors_failed += 1
+            aggregated.results.append(execution.result)
+
+        aggregated.total_duration_ms = int((time.monotonic() - start) * 1000)
+        return aggregated
+
+    async def _run_one(
+        self,
+        connector: BaseConnector,
+        identifier_type: IdentifierType,
+        value: str,
+    ) -> ConnectorResult | None:
+        try:
+            return await connector.search(identifier_type, value)
+        except Exception:  # noqa: BLE001 — connector must never abort the run
+            return ConnectorResult(
+                platform=connector.metadata.platform,
+                source=connector.metadata.name,
+                source_url=connector.metadata.docs_url or "",
+                discovery_method=connector.metadata.name.lower().replace(" ", "_"),
+                match_status=MatchStatus.unverified,
+                confidence=0,
+                error="Connector raised an unexpected exception",
+            )

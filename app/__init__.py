@@ -1,0 +1,1 @@
+"""FootprintX backend application package."""

@@ -1,0 +1,104 @@
+"""Tests for connector behavior — success, failure, independence."""
+
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.connectors.base import IdentifierType, MatchStatus
+
+
+class _MockHttpClient:
+    """A minimal async HTTP client mock for connector tests."""
+
+    def __init__(self, response):
+        self._response = response
+
+    async def get(self, *args, **kwargs):
+        return self._response
+
+    async def aclose(self):
+        pass
+
+
+def _make_github_connector_with_mock(response):
+    """Build a GitHubConnector whose httpx client returns the given response."""
+    from app.connectors.github import GitHubConnector
+
+    connector = GitHubConnector()
+    connector._client = _MockHttpClient(response)
+    return connector
+
+
+@pytest.mark.asyncio
+async def test_github_connector_success():
+    """GitHub connector returns a verified result for an existing user."""
+
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={
+        "login": "octocat",
+        "html_url": "https://github.com/octocat",
+        "created_at": "2011-01-25T18:44:36Z",
+        "public_repos": 8,
+        "name": "The Octocat",
+    })
+
+    connector = _make_github_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "octocat")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.match_status == MatchStatus.verified
+    assert result.username == "octocat"
+    assert result.profile_url == "https://github.com/octocat"
+    assert result.confidence > 0
+
+
+@pytest.mark.asyncio
+async def test_github_connector_not_found():
+    """GitHub connector returns unverified with confidence 0 for 404."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 404
+
+    connector = _make_github_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "no_such_user_xyz123")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.match_status == MatchStatus.unverified
+    assert result.confidence == 0
+
+
+@pytest.mark.asyncio
+async def test_github_connector_wrong_identifier_type():
+    """GitHub connector rejects non-username identifiers."""
+    from app.connectors.github import GitHubConnector
+
+    connector = GitHubConnector()
+    result = await connector.search(IdentifierType.email, "user@example.org")
+    await connector.close()
+    assert result.error is not None
+    assert result.match_status == MatchStatus.unverified
+
+
+@pytest.mark.asyncio
+async def test_connector_independence_on_failure():
+    """A failing connector must not prevent other connectors from running."""
+    from app.services.connector_manager import ConnectorManager
+
+    cm = ConnectorManager()
+    cm._ensure_initialized()
+    # Force all connectors to fail by patching search to raise
+    for conn in cm._connectors.values():
+        async def _boom(*args, **kwargs):
+            raise RuntimeError("simulated failure")
+        conn.search = _boom
+
+    agg = await cm.run(IdentifierType.username, "anyuser", depth="quick")
+    await cm.close()
+
+    # Every connector was attempted; all failed due to the forced exception
+    assert agg.connectors_queried > 0
+    assert agg.connectors_failed == agg.connectors_queried
+    # No results with actual data — every result carries an error
+    assert all(r.error is not None for r in agg.results)
