@@ -9,8 +9,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -44,6 +46,7 @@ class GravatarConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://gravatar.com",
                 discovery_method="gravatar hash",
+                discovery_status=DiscoveryStatus.error,
                 error="Gravatar connector only supports email lookups.",
             )
 
@@ -61,7 +64,9 @@ class GravatarConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="gravatar hash",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Gravatar profile found for this email address.",
                     duration_ms=duration_ms,
@@ -71,6 +76,7 @@ class GravatarConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="gravatar hash",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"Gravatar returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -83,7 +89,10 @@ class GravatarConnector(BaseConnector):
             about_me = entry.get("aboutMe")
 
             confidence = 88
-            note_parts = ["Public Gravatar profile resolves from the email hash"]
+            note_parts = [
+                "Public Gravatar profile resolves from the email hash.",
+                "This does not prove ownership of the submitted email address — only that a Gravatar profile exists for this hash.",
+            ]
             if display_name:
                 note_parts.append(f"display name: {display_name}")
             if about_me:
@@ -95,7 +104,9 @@ class GravatarConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="gravatar profile lookup by email hash",
-                match_status=MatchStatus.verified,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
                 verification_status="verified",
                 note=" · ".join(note_parts),
@@ -107,6 +118,7 @@ class GravatarConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="gravatar hash",
+                discovery_status=DiscoveryStatus.error,
                 error=f"Gravatar lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

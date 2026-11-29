@@ -9,8 +9,10 @@ from app.connectors.base import (
     ConnectorMetadata,
     ConnectorResult,
     ConnectorStatus,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -45,10 +47,16 @@ class MastodonConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://mastodon.social/api/v1/accounts/lookup",
                 discovery_method="mastodon account lookup",
+                discovery_status=DiscoveryStatus.error,
                 error="Mastodon connector only supports username lookups.",
             )
 
-        await self._rate_limit(2.0)
+        now = time.monotonic()
+        if self._last_request is not None:
+            elapsed = now - self._last_request
+            if elapsed < 2.0:
+                await self._rate_limit(2.0 - elapsed)
+        self._last_request = time.monotonic()
 
         acct = value if "@" in value else f"{value}@mastodon.social"
         url = (
@@ -65,7 +73,9 @@ class MastodonConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="mastodon account lookup",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Mastodon account found for this username.",
                     duration_ms=duration_ms,
@@ -75,6 +85,7 @@ class MastodonConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="mastodon account lookup",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"Mastodon API returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -85,7 +96,9 @@ class MastodonConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="mastodon account lookup",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Mastodon account found for this username.",
                     duration_ms=duration_ms,
@@ -99,7 +112,10 @@ class MastodonConnector(BaseConnector):
             url_profile = account.get("url")
 
             confidence = 60
-            note_parts = [f"Public Mastodon account · {followers} followers"]
+            note_parts = [
+                f"Public Mastodon account · {followers} followers",
+                "Username match only — does not prove account ownership or link to other profiles.",
+            ]
             if display_name:
                 note_parts.append(f"display name: {display_name}")
 
@@ -109,9 +125,11 @@ class MastodonConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="mastodon accounts lookup",
-                match_status=MatchStatus.possible,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
-                verification_status="unverified",
+                verification_status="verified",
                 note=" · ".join(note_parts),
                 duration_ms=duration_ms,
             )
@@ -121,6 +139,7 @@ class MastodonConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="mastodon account lookup",
+                discovery_status=DiscoveryStatus.error,
                 error=f"Mastodon lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

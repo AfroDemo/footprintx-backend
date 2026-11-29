@@ -49,25 +49,35 @@ class DiscoveryResultBase(BaseModel):
     source: str
     source_url: str
     discovery_method: str
-    match_status: str
+    discovery_status: str
+    source_verification_status: str
+    identity_confidence: str
     confidence: int
     verification_status: str = "unverified"
     note: str | None = None
 
-    @field_validator("match_status")
+    @field_validator("discovery_status")
     @classmethod
-    def _validate_match_status(cls, v: str) -> str:
-        allowed = {"verified", "possible", "unverified"}
+    def _validate_discovery_status(cls, v: str) -> str:
+        allowed = {"found", "not-found", "error"}
         if v not in allowed:
-            raise ValueError(f"match_status must be one of {sorted(allowed)}")
+            raise ValueError(f"discovery_status must be one of {sorted(allowed)}")
         return v
 
-    @field_validator("verification_status")
+    @field_validator("source_verification_status")
     @classmethod
-    def _validate_verification_status(cls, v: str) -> str:
-        allowed = {"unverified", "pending", "verified", "refuted"}
+    def _validate_source_verification_status(cls, v: str) -> str:
+        allowed = {"verified", "unverified"}
         if v not in allowed:
-            raise ValueError(f"verification_status must be one of {sorted(allowed)}")
+            raise ValueError(f"source_verification_status must be one of {sorted(allowed)}")
+        return v
+
+    @field_validator("identity_confidence")
+    @classmethod
+    def _validate_identity_confidence(cls, v: str) -> str:
+        allowed = {"low", "medium", "high"}
+        if v not in allowed:
+            raise ValueError(f"identity_confidence must be one of {sorted(allowed)}")
         return v
 
     @field_validator("confidence")
@@ -95,7 +105,9 @@ class DiscoveryResultOut(BaseModel):
     source: str
     sourceUrl: str
     discoveryMethod: str
-    matchStatus: str
+    discoveryStatus: str
+    sourceVerificationStatus: str
+    identityConfidence: str
     confidence: int
     lastChecked: str
     verificationStatus: str
@@ -113,7 +125,9 @@ class DiscoveryResultOut(BaseModel):
             source=result.source,
             sourceUrl=result.source_url,
             discoveryMethod=result.discovery_method,
-            matchStatus=result.match_status,
+            discoveryStatus=result.discovery_status,
+            sourceVerificationStatus=result.source_verification_status,
+            identityConfidence=result.identity_confidence,
             confidence=result.confidence,
             lastChecked=result.discovered_at.isoformat(),
             verificationStatus=result.verification_status,
@@ -202,7 +216,7 @@ class InvestigationListItem(BaseModel):
     connectorsQueried: int
     connectorsFailed: int
     resultsCount: int
-    verifiedCount: int
+    foundCount: int
     createdAt: str
     durationMs: int | None = None
 
@@ -210,7 +224,7 @@ class InvestigationListItem(BaseModel):
 
     @classmethod
     def from_orm(cls, inv: InvestigationORM) -> "InvestigationListItem":
-        verified = sum(1 for r in inv.results if r.match_status == "verified")
+        found = sum(1 for r in inv.results if r.discovery_status == "found")
         return cls(
             id=inv.id,
             identifier={
@@ -223,7 +237,7 @@ class InvestigationListItem(BaseModel):
             connectorsQueried=inv.connectors_queried,
             connectorsFailed=inv.connectors_failed,
             resultsCount=len(inv.results),
-            verifiedCount=verified,
+            foundCount=found,
             createdAt=inv.created_at.isoformat(),
             durationMs=inv.duration_ms,
         )

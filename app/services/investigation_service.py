@@ -14,6 +14,7 @@ from app.db.models import DiscoveryResultORM, InvestigationORM
 from app.services.connector_manager import (
     AggregatedResult,
     ConnectorManager,
+    DiscoveryStatus,
     IdentifierType,
 )
 
@@ -83,12 +84,12 @@ def next_investigation_id(existing_ids: list[str]) -> str:
     return f"{prefix}{max_seq + 1:04d}"
 
 
-def _match_status_to_verification(status: str) -> str:
-    if status == "verified":
-        return "verified"
-    if status == "possible":
-        return "unverified"
-    return "unverified"
+def _discovery_status_to_summary(status: str) -> str:
+    if status == "found":
+        return "found"
+    if status == "not-found":
+        return "not found"
+    return "error"
 
 
 class InvestigationService:
@@ -169,7 +170,10 @@ class InvestigationService:
                     source=result.source,
                     source_url=result.source_url,
                     discovery_method=result.discovery_method,
-                    match_status=result.match_status.value,
+                    match_status=result.discovery_status.value if hasattr(result.discovery_status, 'value') else result.discovery_status,
+                    discovery_status=result.discovery_status.value if hasattr(result.discovery_status, 'value') else result.discovery_status,
+                    source_verification_status=result.source_verification_status.value if hasattr(result.source_verification_status, 'value') else result.source_verification_status,
+                    identity_confidence=result.identity_confidence.value if hasattr(result.identity_confidence, 'value') else result.identity_confidence,
                     confidence=result.confidence,
                     verification_status=result.verification_status,
                     note=result.note,
@@ -186,19 +190,42 @@ class InvestigationService:
         else:
             status = "completed"
 
-        verified = sum(1 for r in aggregated.results if r.match_status.value == "verified")
-        possible = sum(1 for r in aggregated.results if r.match_status.value == "possible")
+        found = sum(
+            1
+            for r in aggregated.results
+            if (r.discovery_status.value if hasattr(r.discovery_status, 'value') else r.discovery_status)
+            == DiscoveryStatus.found.value
+        )
+        not_found = sum(
+            1
+            for r in aggregated.results
+            if (r.discovery_status.value if hasattr(r.discovery_status, 'value') else r.discovery_status)
+            == DiscoveryStatus.not_found.value
+        )
+        errors = sum(
+            1
+            for r in aggregated.results
+            if (r.discovery_status.value if hasattr(r.discovery_status, 'value') else r.discovery_status)
+            == DiscoveryStatus.error.value
+        )
         total = len(aggregated.results)
 
         if total == 0:
             summary = "No public profiles were resolved for this identifier."
         else:
-            parts = []
-            if verified:
-                parts.append(f"{verified} verified public profile{'s' if verified > 1 else ''}")
-            if possible:
-                parts.append(f"{possible} possible match{'es' if possible > 1 else ''}")
-            summary = f"{', '.join(parts)}. Cross-platform identity correlation remains unconfirmed."
+            parts: list[str] = []
+            if found:
+                parts.append(f"{found} public profile{'s' if found > 1 else ''} discovered")
+            if not_found:
+                parts.append(f"{not_found} source{'s' if not_found > 1 else ''} returned no match")
+            if errors:
+                parts.append(f"{errors} source{'s' if errors > 1 else ''} encountered an error")
+            summary = (
+                f"{', '.join(parts)}. "
+                "Source verification confirms profile existence only — it does not prove "
+                "that multiple profiles belong to the same individual. Identity confidence "
+                "is heuristic and requires manual review."
+            )
 
         now = datetime.now(UTC)
         investigation.status = status

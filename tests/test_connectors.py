@@ -4,7 +4,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.connectors.base import IdentifierType, MatchStatus
+from app.connectors.base import (
+    DiscoveryStatus,
+    IdentifierType,
+    SourceVerificationStatus,
+)
 
 
 class _MockHttpClient:
@@ -48,7 +52,8 @@ async def test_github_connector_success():
     await connector.close()
 
     assert result.error is None, result.error
-    assert result.match_status == MatchStatus.verified
+    assert result.discovery_status == DiscoveryStatus.found
+    assert result.source_verification_status == SourceVerificationStatus.verified
     assert result.username == "octocat"
     assert result.profile_url == "https://github.com/octocat"
     assert result.confidence > 0
@@ -65,7 +70,7 @@ async def test_github_connector_not_found():
     await connector.close()
 
     assert result.error is None, result.error
-    assert result.match_status == MatchStatus.unverified
+    assert result.discovery_status == DiscoveryStatus.not_found
     assert result.confidence == 0
 
 
@@ -78,7 +83,7 @@ async def test_github_connector_wrong_identifier_type():
     result = await connector.search(IdentifierType.email, "user@example.org")
     await connector.close()
     assert result.error is not None
-    assert result.match_status == MatchStatus.unverified
+    assert result.discovery_status == DiscoveryStatus.error
 
 
 @pytest.mark.asyncio

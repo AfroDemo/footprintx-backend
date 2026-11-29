@@ -8,8 +8,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -43,6 +45,7 @@ class GitHubConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://api.github.com/users",
                 discovery_method="github rest api",
+                discovery_status=DiscoveryStatus.error,
                 error="GitHub connector only supports username lookups.",
             )
 
@@ -60,7 +63,9 @@ class GitHubConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="github rest api",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public GitHub account found for this username.",
                     duration_ms=duration_ms,
@@ -70,6 +75,7 @@ class GitHubConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="github rest api",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"GitHub API returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -80,9 +86,12 @@ class GitHubConnector(BaseConnector):
             created_at = data.get("created_at")
             public_repos = data.get("public_repos", 0)
 
-            # Confidence heuristics
+            # Confidence heuristics — a public profile discovery, NOT proof of identity
             confidence = 85
-            note_parts = [f"Public GitHub account · {public_repos} public repositories"]
+            note_parts = [
+                f"Public GitHub account · {public_repos} public repositories",
+                "Username match only — does not prove account ownership or link to other profiles.",
+            ]
             if created_at:
                 note_parts.append(f"account created {created_at[:10]}")
             if data.get("name"):
@@ -94,7 +103,9 @@ class GitHubConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="github rest api /users/{username}",
-                match_status=MatchStatus.verified,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
                 verification_status="verified",
                 note=" · ".join(note_parts),
@@ -106,6 +117,7 @@ class GitHubConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="github rest api",
+                discovery_status=DiscoveryStatus.error,
                 error=f"GitHub lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

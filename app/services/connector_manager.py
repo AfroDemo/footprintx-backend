@@ -11,8 +11,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -159,7 +161,9 @@ class ConnectorManager:
                 source=connector.metadata.name,
                 source_url=connector.metadata.docs_url or "",
                 discovery_method=connector.metadata.name.lower().replace(" ", "_"),
-                match_status=MatchStatus.unverified,
+                discovery_status=DiscoveryStatus.error,
+                source_verification_status=SourceVerificationStatus.unverified,
+                identity_confidence=IdentityConfidence.low,
                 confidence=0,
                 error="Connector raised an unexpected exception",
             )

@@ -59,6 +59,13 @@ class DiscoveryResultORM(Base):
     source_url: Mapped[str] = mapped_column(String, nullable=False)
     discovery_method: Mapped[str] = mapped_column(String, nullable=False)
     match_status: Mapped[str] = mapped_column(String, nullable=False)
+    discovery_status: Mapped[str] = mapped_column(String, nullable=False, default="not-found")
+    source_verification_status: Mapped[str] = mapped_column(
+        String, nullable=False, default="unverified"
+    )
+    identity_confidence: Mapped[str] = mapped_column(
+        String, nullable=False, default="low"
+    )
     confidence: Mapped[int] = mapped_column(Integer, nullable=False)
     discovered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

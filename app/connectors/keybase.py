@@ -8,8 +8,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -43,10 +45,16 @@ class KeybaseConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://keybase.io/_/api/1.0/user/lookup.json",
                 discovery_method="keybase lookup",
+                discovery_status=DiscoveryStatus.error,
                 error="Keybase connector supports username and email lookups only.",
             )
 
-        await self._rate_limit(1.0)
+        now = time.monotonic()
+        if self._last_request is not None:
+            elapsed = now - self._last_request
+            if elapsed < 1.0:
+                await self._rate_limit(1.0 - elapsed)
+        self._last_request = time.monotonic()
 
         url = (
             "https://keybase.io/_/api/1.0/user/lookup.json"
@@ -62,6 +70,7 @@ class KeybaseConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="keybase lookup",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"Keybase API returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -72,7 +81,9 @@ class KeybaseConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="keybase lookup",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Keybase identity found for this identifier.",
                     duration_ms=duration_ms,
@@ -86,14 +97,14 @@ class KeybaseConnector(BaseConnector):
             location = basics.get("location")
 
             confidence = 78
-            note_parts = ["Public Keybase identity"]
+            note_parts = [
+                "Public Keybase identity",
+                "Identity proofs link accounts but do not prove common ownership across platforms.",
+            ]
             if full_name:
                 note_parts.append(f"full name: {full_name}")
             if location:
                 note_parts.append(f"location: {location}")
-
-            # Keybase proves identity links — higher confidence for username matches
-            match_status = MatchStatus.verified if identifier_type == IdentifierType.username else MatchStatus.possible
 
             return self._build_result(
                 username=username,
@@ -101,7 +112,9 @@ class KeybaseConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="keybase user lookup",
-                match_status=match_status,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
                 verification_status="verified",
                 note=" · ".join(note_parts),
@@ -113,6 +126,7 @@ class KeybaseConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="keybase lookup",
+                discovery_status=DiscoveryStatus.error,
                 error=f"Keybase lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

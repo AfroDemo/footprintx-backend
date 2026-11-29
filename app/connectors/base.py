@@ -21,10 +21,21 @@ class ConnectorStatus(str, Enum):
     offline = "offline"
 
 
-class MatchStatus(str, Enum):
+class DiscoveryStatus(str, Enum):
+    found = "found"
+    not_found = "not-found"
+    error = "error"
+
+
+class SourceVerificationStatus(str, Enum):
     verified = "verified"
-    possible = "possible"
     unverified = "unverified"
+
+
+class IdentityConfidence(str, Enum):
+    low = "low"
+    medium = "medium"
+    high = "high"
 
 
 class IdentifierType(str, Enum):
@@ -35,7 +46,14 @@ class IdentifierType(str, Enum):
 
 @dataclass
 class ConnectorResult:
-    """Normalized output from a single connector."""
+    """Normalized output from a single connector.
+
+    Three independent dimensions:
+      * discovery_status — did the source return a profile?
+      * source_verification_status — did the source confirm the profile exists?
+      * identity_confidence — heuristic estimate that profiles belong to the same
+        person. This is NEVER proof of common identity.
+    """
 
     platform: str
     username: str | None = None
@@ -43,7 +61,9 @@ class ConnectorResult:
     source: str = ""
     source_url: str = ""
     discovery_method: str = ""
-    match_status: MatchStatus = MatchStatus.unverified
+    discovery_status: DiscoveryStatus = DiscoveryStatus.not_found
+    source_verification_status: SourceVerificationStatus = SourceVerificationStatus.unverified
+    identity_confidence: IdentityConfidence = IdentityConfidence.low
     confidence: int = 0
     verification_status: str = "unverified"
     note: str | None = None
@@ -77,6 +97,7 @@ class BaseConnector(abc.ABC):
     def __init__(self, metadata: ConnectorMetadata) -> None:
         self.metadata = metadata
         self._client: httpx.AsyncClient | None = None
+        self._last_request: float | None = None
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -123,7 +144,9 @@ class BaseConnector(abc.ABC):
         source: str,
         source_url: str,
         discovery_method: str,
-        match_status: MatchStatus = MatchStatus.unverified,
+        discovery_status: DiscoveryStatus = DiscoveryStatus.not_found,
+        source_verification_status: SourceVerificationStatus = SourceVerificationStatus.unverified,
+        identity_confidence: IdentityConfidence = IdentityConfidence.low,
         confidence: int = 0,
         verification_status: str = "unverified",
         note: str | None = None,
@@ -137,7 +160,9 @@ class BaseConnector(abc.ABC):
             source=source,
             source_url=source_url,
             discovery_method=discovery_method,
-            match_status=match_status,
+            discovery_status=discovery_status,
+            source_verification_status=source_verification_status,
+            identity_confidence=identity_confidence,
             confidence=confidence,
             verification_status=verification_status,
             note=note,
@@ -145,9 +170,9 @@ class BaseConnector(abc.ABC):
             duration_ms=duration_ms,
         )
 
-    def _confidence_to_status(self, confidence: int) -> MatchStatus:
+    def _confidence_to_identity(self, confidence: int) -> IdentityConfidence:
         if confidence >= 78:
-            return MatchStatus.verified
+            return IdentityConfidence.high
         if confidence >= 45:
-            return MatchStatus.possible
-        return MatchStatus.unverified
+            return IdentityConfidence.medium
+        return IdentityConfidence.low

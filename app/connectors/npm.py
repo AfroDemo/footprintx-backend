@@ -8,8 +8,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -43,6 +45,7 @@ class NpmConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://api.npmjs.org/users",
                 discovery_method="npm registry",
+                discovery_status=DiscoveryStatus.error,
                 error="npm connector only supports username lookups.",
             )
 
@@ -59,7 +62,9 @@ class NpmConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="npm registry",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public npm account found for this username.",
                     duration_ms=duration_ms,
@@ -69,6 +74,7 @@ class NpmConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="npm registry",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"npm registry returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -79,7 +85,10 @@ class NpmConnector(BaseConnector):
             twitter = data.get("twitter")
 
             confidence = 72
-            note_parts = ["Public npm maintainer account"]
+            note_parts = [
+                "Public npm maintainer account",
+                "Username match only — does not prove account ownership or link to other profiles.",
+            ]
             if github:
                 note_parts.append(f"linked GitHub: {github}")
             if twitter:
@@ -91,9 +100,11 @@ class NpmConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="npm registry user metadata",
-                match_status=MatchStatus.possible,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
-                verification_status="unverified",
+                verification_status="verified",
                 note=" · ".join(note_parts),
                 duration_ms=duration_ms,
             )
@@ -103,6 +114,7 @@ class NpmConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="npm registry",
+                discovery_status=DiscoveryStatus.error,
                 error=f"npm lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

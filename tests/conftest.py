@@ -50,7 +50,11 @@ async def setup_connector_manager():
 @pytest.fixture
 def mock_connector_run():
     """Mock ConnectorManager.run to return synthetic results without HTTP calls."""
-    from app.connectors.base import IdentifierType, MatchStatus
+    from app.connectors.base import (
+        DiscoveryStatus,
+        IdentifierType,
+        SourceVerificationStatus,
+    )
     from app.services.connector_manager import (
         AggregatedResult,
         ConnectorManager,
@@ -73,7 +77,9 @@ def mock_connector_run():
                     source="GitHub REST API",
                     source_url=f"https://api.github.com/users/{value}",
                     discovery_method="github rest api /users/{username}",
-                    match_status=MatchStatus.verified,
+                    discovery_status=DiscoveryStatus.found,
+                    source_verification_status=SourceVerificationStatus.verified,
+                    identity_confidence="high",
                     confidence=90,
                     verification_status="verified",
                     note="Mock public GitHub profile",

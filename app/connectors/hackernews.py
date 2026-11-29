@@ -8,8 +8,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -43,6 +45,7 @@ class HackerNewsConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://hn.algolia.com/api",
                 discovery_method="hacker news algolia",
+                discovery_status=DiscoveryStatus.error,
                 error="Hacker News connector only supports username lookups.",
             )
 
@@ -62,6 +65,7 @@ class HackerNewsConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="hacker news algolia",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"Hacker News API returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -73,7 +77,9 @@ class HackerNewsConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="hacker news algolia",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Hacker News account found for this username.",
                     duration_ms=duration_ms,
@@ -85,7 +91,10 @@ class HackerNewsConnector(BaseConnector):
             karma = hit.get("karma", 0)
 
             confidence = 70
-            note_parts = [f"Public Hacker News account · {karma} karma"]
+            note_parts = [
+                f"Public Hacker News account · {karma} karma",
+                "Username match only — does not prove account ownership or link to other profiles.",
+            ]
             if created_at:
                 note_parts.append(f"account created {created_at[:10]}")
 
@@ -95,9 +104,11 @@ class HackerNewsConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="hacker news algolia search type=user",
-                match_status=MatchStatus.possible,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
-                verification_status="unverified",
+                verification_status="verified",
                 note=" · ".join(note_parts),
                 duration_ms=duration_ms,
             )
@@ -107,6 +118,7 @@ class HackerNewsConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="hacker news algolia",
+                discovery_status=DiscoveryStatus.error,
                 error=f"Hacker News lookup failed: {exc}",
                 duration_ms=duration_ms,
             )

@@ -8,8 +8,10 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    DiscoveryStatus,
     IdentifierType,
-    MatchStatus,
+    IdentityConfidence,
+    SourceVerificationStatus,
 )
 from app.core.config import get_settings
 
@@ -43,6 +45,7 @@ class RedditConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url="https://www.reddit.com/user",
                 discovery_method="reddit public json",
+                discovery_status=DiscoveryStatus.error,
                 error="Reddit connector only supports username lookups.",
             )
 
@@ -59,7 +62,9 @@ class RedditConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="reddit public json",
-                    match_status=MatchStatus.unverified,
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     note="No public Reddit account found for this username.",
                     duration_ms=duration_ms,
@@ -69,6 +74,7 @@ class RedditConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="reddit public json",
+                    discovery_status=DiscoveryStatus.error,
                     error=f"Reddit API returned HTTP {resp.status_code}",
                     duration_ms=duration_ms,
                 )
@@ -80,6 +86,7 @@ class RedditConnector(BaseConnector):
                     source=self.metadata.name,
                     source_url=url,
                     discovery_method="reddit public json",
+                    discovery_status=DiscoveryStatus.error,
                     error="Reddit response did not contain a user record",
                     duration_ms=duration_ms,
                 )
@@ -92,7 +99,8 @@ class RedditConnector(BaseConnector):
 
             confidence = 80
             note_parts = [
-                f"Public Reddit account · {comment_karma + link_karma} karma"
+                f"Public Reddit account · {comment_karma + link_karma} karma",
+                "Username match only — does not prove account ownership or link to other profiles.",
             ]
             if created_utc:
                 note_parts.append(f"account created {created_utc}")
@@ -103,7 +111,9 @@ class RedditConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="reddit public json /user/{username}/about.json",
-                match_status=MatchStatus.verified,
+                discovery_status=DiscoveryStatus.found,
+                source_verification_status=SourceVerificationStatus.verified,
+                identity_confidence=self._confidence_to_identity(confidence),
                 confidence=confidence,
                 verification_status="verified",
                 note=" · ".join(note_parts),
@@ -115,6 +125,7 @@ class RedditConnector(BaseConnector):
                 source=self.metadata.name,
                 source_url=url,
                 discovery_method="reddit public json",
+                discovery_status=DiscoveryStatus.error,
                 error=f"Reddit lookup failed: {exc}",
                 duration_ms=duration_ms,
             )
