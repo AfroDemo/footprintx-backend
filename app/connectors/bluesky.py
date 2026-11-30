@@ -9,6 +9,7 @@ from app.connectors.base import (
     ConnectorMetadata,
     ConnectorResult,
     DiscoveryStatus,
+    ErrorCategory,
     IdentifierType,
     IdentityConfidence,
     SourceVerificationStatus,
@@ -89,6 +90,20 @@ class BlueskyConnector(BaseConnector):
             did = data.get("did")
             display_name = data.get("display_name")
             followers = data.get("followers_count", 0)
+
+            # Validate that the returned handle matches the requested actor.
+            # Bluesky's AppView API may return profile data for handles that
+            # don't actually exist, so we must confirm the handle matches.
+            if handle != actor:
+                return self._build_result(
+                    source=self.metadata.name,
+                    source_url=url,
+                    discovery_method="bluesky appview",
+                    discovery_status=DiscoveryStatus.error,
+                    error="Bluesky returned a profile for a different handle",
+                    error_category=ErrorCategory.invalid_response,
+                    duration_ms=duration_ms,
+                )
 
             confidence = 75
             note_parts = [

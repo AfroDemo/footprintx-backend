@@ -281,3 +281,90 @@ async def test_error_category_classification():
     assert BaseConnector._classify_http_error(500) == ErrorCategory.server_error
     assert BaseConnector._classify_http_error(400) == ErrorCategory.invalid_response
     assert BaseConnector._classify_http_error(404) == ErrorCategory.invalid_response
+
+
+def _make_gravatar_connector_with_mock(response):
+    """Build a GravatarConnector whose httpx client returns the given response."""
+    from app.connectors.gravatar import GravatarConnector
+
+    connector = GravatarConnector()
+    connector._client = _MockHttpClient(response)
+    return connector
+
+
+@pytest.mark.asyncio
+async def test_gravatar_connector_empty_entry():
+    """Gravatar connector returns not_found when entry array is empty."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={"entry": []})
+
+    connector = _make_gravatar_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.email, "test@example.org")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.discovery_status == DiscoveryStatus.not_found
+    assert result.confidence == 0
+
+
+@pytest.mark.asyncio
+async def test_gravatar_connector_valid_entry():
+    """Gravatar connector returns found when entry array has profile data."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={
+        "entry": [{
+            "preferredUsername": "testuser",
+            "profileUrl": "https://gravatar.com/testuser",
+            "displayName": "Test User",
+        }]
+    })
+
+    connector = _make_gravatar_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.email, "test@example.org")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.discovery_status == DiscoveryStatus.found
+    assert result.source_verification_status == SourceVerificationStatus.verified
+    assert result.username == "testuser"
+
+
+def _make_bluesky_connector_with_mock(response):
+    """Build a BlueskyConnector whose httpx client returns the given response."""
+    from app.connectors.bluesky import BlueskyConnector
+
+    connector = BlueskyConnector()
+    connector._client = _MockHttpClient(response)
+    return connector
+
+
+@pytest.mark.asyncio
+async def test_bluesky_connector_handle_mismatch():
+    """Bluesky connector returns error when returned handle doesn't match request."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={
+        "handle": "differentuser.bsky.social",
+        "did": "did:plc:abc123",
+    })
+
+    connector = _make_bluesky_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "octocat")
+    await connector.close()
+
+    assert result.error is not None
+    assert result.discovery_status == DiscoveryStatus.error
+    assert result.error_category is not None
+    assert result.error_category.value == "invalid_response"
+
+
+@pytest.mark.asyncio
+async def test_npm_metadata_status_degraded():
+    """npm connector metadata status is degraded (endpoint unreliable)."""
+    from app.connectors.npm import NpmConnector
+
+    connector = NpmConnector()
+    assert connector.metadata.status == "degraded"
+    await connector.close()

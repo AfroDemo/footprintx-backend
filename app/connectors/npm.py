@@ -8,6 +8,7 @@ from app.connectors.base import (
     BaseConnector,
     ConnectorMetadata,
     ConnectorResult,
+    ConnectorStatus,
     DiscoveryStatus,
     IdentifierType,
     IdentityConfidence,
@@ -32,7 +33,10 @@ class NpmConnector(BaseConnector):
                 name="npm Registry",
                 platform="npm",
                 category="developer",
-                description="Resolves public maintainer accounts and package ownership.",
+                status=ConnectorStatus.degraded,
+                description="Resolves public maintainer accounts and package ownership. "
+                "The user metadata endpoint may be deprecated; discovery results "
+                "should be treated as provisional.",
                 supported_identifier_types=[IdentifierType.username],
                 rate_limit="Fair use",
                 docs_url="https://registry.npmjs.org/",

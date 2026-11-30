@@ -82,7 +82,21 @@ class GravatarConnector(BaseConnector):
                 )
 
             data = resp.json()
-            entry = (data.get("entry") or [{}])[0]
+            entries = data.get("entry") or []
+            if not entries:
+                return self._build_result(
+                    source=self.metadata.name,
+                    source_url=url,
+                    discovery_method="gravatar hash",
+                    discovery_status=DiscoveryStatus.not_found,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
+                    confidence=0,
+                    note="No public Gravatar profile found for this email address.",
+                    duration_ms=duration_ms,
+                )
+
+            entry = entries[0]
             username = entry.get("preferredUsername") or value.split("@")[0]
             profile_url = entry.get("profileUrl") or f"https://gravatar.com/{email_hash}"
             display_name = entry.get("displayName")
