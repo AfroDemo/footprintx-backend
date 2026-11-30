@@ -217,6 +217,9 @@ class InvestigationListItem(BaseModel):
     connectorsFailed: int
     resultsCount: int
     foundCount: int
+    notFoundCount: int
+    errorCount: int
+    averageConfidence: int | None
     createdAt: str
     durationMs: int | None = None
 
@@ -224,7 +227,16 @@ class InvestigationListItem(BaseModel):
 
     @classmethod
     def from_orm(cls, inv: InvestigationORM) -> "InvestigationListItem":
-        found = sum(1 for r in inv.results if r.discovery_status == "found")
+        results = inv.results or []
+        found = sum(1 for r in results if r.discovery_status == "found")
+        not_found = sum(1 for r in results if r.discovery_status == "not-found")
+        error = sum(1 for r in results if r.discovery_status == "error")
+        found_results = [r for r in results if r.discovery_status == "found"]
+        avg_confidence = (
+            round(sum(r.confidence for r in found_results) / len(found_results))
+            if found_results
+            else None
+        )
         return cls(
             id=inv.id,
             identifier={
@@ -236,8 +248,11 @@ class InvestigationListItem(BaseModel):
             depth=inv.depth,
             connectorsQueried=inv.connectors_queried,
             connectorsFailed=inv.connectors_failed,
-            resultsCount=len(inv.results),
+            resultsCount=len(results),
             foundCount=found,
+            notFoundCount=not_found,
+            errorCount=error,
+            averageConfidence=avg_confidence,
             createdAt=inv.created_at.isoformat(),
             durationMs=inv.duration_ms,
         )
