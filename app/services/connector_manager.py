@@ -12,6 +12,7 @@ from app.connectors.base import (
     ConnectorMetadata,
     ConnectorResult,
     DiscoveryStatus,
+    ErrorCategory,
     IdentifierType,
     IdentityConfidence,
     SourceVerificationStatus,
@@ -156,6 +157,7 @@ class ConnectorManager:
                     identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     error="Connector timed out",
+                    error_category=ErrorCategory.timeout,
                 )
             except Exception:  # noqa: BLE001 — connector must never abort the run
                 result = ConnectorResult(
@@ -168,6 +170,7 @@ class ConnectorManager:
                     identity_confidence=IdentityConfidence.low,
                     confidence=0,
                     error="Connector raised an unexpected exception",
+                    error_category=ErrorCategory.network_error,
                 )
             executions.append(
                 ConnectorExecution(
@@ -214,4 +217,5 @@ class ConnectorManager:
                 identity_confidence=IdentityConfidence.low,
                 confidence=0,
                 error="Connector raised an unexpected exception",
+                error_category=ErrorCategory.network_error,
             )

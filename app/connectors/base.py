@@ -44,6 +44,23 @@ class IdentifierType(str, Enum):
     phone = "phone"
 
 
+class ErrorCategory(str, Enum):
+    """Internal diagnostic category for connector failures.
+
+    These categories are for administrator-facing diagnostics only and must
+    never be exposed in public investigation results or exported reports.
+    """
+
+    auth_required = "auth_required"
+    auth_forbidden = "auth_forbidden"
+    rate_limited = "rate_limited"
+    server_error = "server_error"
+    network_error = "network_error"
+    timeout = "timeout"
+    invalid_response = "invalid_response"
+    parse_error = "parse_error"
+
+
 @dataclass
 class ConnectorResult:
     """Normalized output from a single connector.
@@ -68,6 +85,7 @@ class ConnectorResult:
     verification_status: str = "unverified"
     note: str | None = None
     error: str | None = None
+    error_category: ErrorCategory | None = None
     duration_ms: int | None = None
 
 
@@ -151,6 +169,7 @@ class BaseConnector(abc.ABC):
         verification_status: str = "unverified",
         note: str | None = None,
         error: str | None = None,
+        error_category: ErrorCategory | None = None,
         duration_ms: int | None = None,
     ) -> ConnectorResult:
         return ConnectorResult(
@@ -167,6 +186,7 @@ class BaseConnector(abc.ABC):
             verification_status=verification_status,
             note=note,
             error=error,
+            error_category=error_category,
             duration_ms=duration_ms,
         )
 
@@ -176,3 +196,22 @@ class BaseConnector(abc.ABC):
         if confidence >= 45:
             return IdentityConfidence.medium
         return IdentityConfidence.low
+
+    @staticmethod
+    def _classify_http_error(status_code: int) -> ErrorCategory:
+        """Classify an HTTP status code into an internal error category.
+
+        This is for administrator-facing diagnostics only. The public API
+        continues to expose only discovery_status (found/not-found/error).
+        """
+        if status_code == 401:
+            return ErrorCategory.auth_required
+        if status_code == 403:
+            return ErrorCategory.auth_forbidden
+        if status_code == 429:
+            return ErrorCategory.rate_limited
+        if 500 <= status_code < 600:
+            return ErrorCategory.server_error
+        if 400 <= status_code < 500:
+            return ErrorCategory.invalid_response
+        return ErrorCategory.server_error

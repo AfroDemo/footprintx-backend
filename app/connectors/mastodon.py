@@ -35,7 +35,7 @@ class MastodonConnector(BaseConnector):
                 category="social",
                 description="Queries public account lookup endpoints on federated instances.",
                 supported_identifier_types=[IdentifierType.username],
-                status=ConnectorStatus.degraded,
+                status=ConnectorStatus.operational,
                 rate_limit="300 req / 5 min",
                 docs_url="https://docs.joinmastodon.org/methods/accounts/",
             )

@@ -9,6 +9,7 @@ from app.connectors.base import (
     ConnectorMetadata,
     ConnectorResult,
     DiscoveryStatus,
+    ErrorCategory,
     IdentifierType,
     IdentityConfidence,
     SourceVerificationStatus,
@@ -21,7 +22,7 @@ settings = get_settings()
 class HackerNewsConnector(BaseConnector):
     """Searches Hacker News public user records via the Algolia API.
 
-    Endpoint: GET https://hn.algolia.com/api/v1/search?query={username}&type=user
+    Endpoint: GET https://hn.algolia.com/api/v1/users/{username}
     Docs: https://hn.algolia.com/api
     """
 
@@ -51,32 +52,69 @@ class HackerNewsConnector(BaseConnector):
 
         await self._rate_limit(0.6)
 
-        url = (
-            "https://hn.algolia.com/api/v1/search"
-            f"?query={value}&type=user&hitsPerPage=5"
-        )
+        url = f"https://hn.algolia.com/api/v1/users/{value}"
         start = time.monotonic()
         try:
             resp = await self.client.get(url)
             duration_ms = int((time.monotonic() - start) * 1000)
 
-            if resp.status_code != 200:
+            if resp.status_code == 200:
+                data = resp.json()
+                username = data.get("username", value)
+                if not username:
+                    return self._build_result(
+                        source=self.metadata.name,
+                        source_url=url,
+                        discovery_method="hacker news algolia user lookup",
+                        discovery_status=DiscoveryStatus.error,
+                        error="Hacker News user response missing username",
+                        error_category=ErrorCategory.invalid_response,
+                        duration_ms=duration_ms,
+                    )
+                created_at = data.get("created_at")
+                karma = data.get("karma", 0)
+
+                confidence = 70
+                note_parts = [
+                    f"Public Hacker News account · {karma} karma",
+                    "Username match only — does not prove account ownership or link to other profiles.",
+                ]
+                if created_at:
+                    note_parts.append(f"account created {created_at[:10]}")
+
                 return self._build_result(
+                    username=username,
+                    profile_url=f"https://news.ycombinator.com/user?id={username}",
                     source=self.metadata.name,
                     source_url=url,
-                    discovery_method="hacker news algolia",
-                    discovery_status=DiscoveryStatus.error,
-                    error=f"Hacker News API returned HTTP {resp.status_code}",
+                    discovery_method="hacker news algolia user lookup",
+                    discovery_status=DiscoveryStatus.found,
+                    source_verification_status=SourceVerificationStatus.verified,
+                    identity_confidence=self._confidence_to_identity(confidence),
+                    confidence=confidence,
+                    verification_status="verified",
+                    note=" · ".join(note_parts),
                     duration_ms=duration_ms,
                 )
 
-            data = resp.json()
-            hits = data.get("hits", [])
-            if not hits:
+            # Algolia returns HTTP 500 for nonexistent users — treat as server
+            # error, not as a confirmed not-found result.
+            if resp.status_code == 500:
                 return self._build_result(
                     source=self.metadata.name,
                     source_url=url,
-                    discovery_method="hacker news algolia",
+                    discovery_method="hacker news algolia user lookup",
+                    discovery_status=DiscoveryStatus.error,
+                    error="Hacker News user lookup returned server error",
+                    error_category=ErrorCategory.server_error,
+                    duration_ms=duration_ms,
+                )
+
+            if resp.status_code == 404:
+                return self._build_result(
+                    source=self.metadata.name,
+                    source_url=url,
+                    discovery_method="hacker news algolia user lookup",
                     discovery_status=DiscoveryStatus.not_found,
                     source_verification_status=SourceVerificationStatus.unverified,
                     identity_confidence=IdentityConfidence.low,
@@ -85,31 +123,13 @@ class HackerNewsConnector(BaseConnector):
                     duration_ms=duration_ms,
                 )
 
-            hit = hits[0]
-            username = hit.get("username", value)
-            created_at = hit.get("created_at")
-            karma = hit.get("karma", 0)
-
-            confidence = 70
-            note_parts = [
-                f"Public Hacker News account · {karma} karma",
-                "Username match only — does not prove account ownership or link to other profiles.",
-            ]
-            if created_at:
-                note_parts.append(f"account created {created_at[:10]}")
-
             return self._build_result(
-                username=username,
-                profile_url=f"https://news.ycombinator.com/user?id={username}",
                 source=self.metadata.name,
                 source_url=url,
-                discovery_method="hacker news algolia search type=user",
-                discovery_status=DiscoveryStatus.found,
-                source_verification_status=SourceVerificationStatus.verified,
-                identity_confidence=self._confidence_to_identity(confidence),
-                confidence=confidence,
-                verification_status="verified",
-                note=" · ".join(note_parts),
+                discovery_method="hacker news algolia user lookup",
+                discovery_status=DiscoveryStatus.error,
+                error=f"Hacker News API returned HTTP {resp.status_code}",
+                error_category=self._classify_http_error(resp.status_code),
                 duration_ms=duration_ms,
             )
         except Exception as exc:  # noqa: BLE001

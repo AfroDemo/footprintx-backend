@@ -168,3 +168,116 @@ async def test_live_github_connector_integration():
     assert result.username == "octocat"
     assert result.profile_url == "https://github.com/octocat"
     assert result.confidence > 0
+
+
+def _make_hn_connector_with_mock(response):
+    """Build a HackerNewsConnector whose httpx client returns the given response."""
+    from app.connectors.hackernews import HackerNewsConnector
+
+    connector = HackerNewsConnector()
+    connector._client = _MockHttpClient(response)
+    return connector
+
+
+@pytest.mark.asyncio
+async def test_hackernews_connector_success():
+    """Hacker News connector returns found for valid user (200 with user data)."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={
+        "username": "octocat",
+        "karma": 7,
+        "created_at": "2009-06-04T03:23:38Z",
+    })
+
+    connector = _make_hn_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "octocat")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.discovery_status == DiscoveryStatus.found
+    assert result.source_verification_status == SourceVerificationStatus.verified
+    assert result.username == "octocat"
+    assert result.profile_url == "https://news.ycombinator.com/user?id=octocat"
+    assert result.confidence > 0
+
+
+@pytest.mark.asyncio
+async def test_hackernews_connector_server_error():
+    """Hacker News connector returns error for HTTP 500 (not not_found)."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 500
+
+    connector = _make_hn_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "nonexistent")
+    await connector.close()
+
+    assert result.error is not None
+    assert result.discovery_status == DiscoveryStatus.error
+    assert result.error_category is not None
+    assert "server" in result.error_category.value
+
+
+@pytest.mark.asyncio
+async def test_hackernews_connector_not_found():
+    """Hacker News connector returns not_found for HTTP 404."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 404
+
+    connector = _make_hn_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "nonexistent")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.discovery_status == DiscoveryStatus.not_found
+    assert result.confidence == 0
+
+
+@pytest.mark.asyncio
+async def test_hackernews_connector_invalid_response():
+    """Hacker News connector returns error for 200 with missing username."""
+    mock_resp = AsyncMock()
+    mock_resp.status_code = 200
+    mock_resp.json = MagicMock(return_value={"username": None})
+
+    connector = _make_hn_connector_with_mock(mock_resp)
+    result = await connector.search(IdentifierType.username, "octocat")
+    await connector.close()
+
+    assert result.error is not None
+    assert result.discovery_status == DiscoveryStatus.error
+
+
+@pytest.mark.asyncio
+async def test_hackernews_connector_wrong_identifier_type():
+    """Hacker News connector rejects non-username identifiers."""
+    from app.connectors.hackernews import HackerNewsConnector
+
+    connector = HackerNewsConnector()
+    result = await connector.search(IdentifierType.email, "user@example.org")
+    await connector.close()
+    assert result.error is not None
+    assert result.discovery_status == DiscoveryStatus.error
+
+
+@pytest.mark.asyncio
+async def test_mastodon_metadata_status_operational():
+    """Mastodon connector metadata status is operational (not degraded)."""
+    from app.connectors.mastodon import MastodonConnector
+
+    connector = MastodonConnector()
+    assert connector.metadata.status == "operational"
+    await connector.close()
+
+
+@pytest.mark.asyncio
+async def test_error_category_classification():
+    """BaseConnector._classify_http_error maps status codes correctly."""
+    from app.connectors.base import BaseConnector, ErrorCategory
+
+    assert BaseConnector._classify_http_error(401) == ErrorCategory.auth_required
+    assert BaseConnector._classify_http_error(403) == ErrorCategory.auth_forbidden
+    assert BaseConnector._classify_http_error(429) == ErrorCategory.rate_limited
+    assert BaseConnector._classify_http_error(500) == ErrorCategory.server_error
+    assert BaseConnector._classify_http_error(400) == ErrorCategory.invalid_response
+    assert BaseConnector._classify_http_error(404) == ErrorCategory.invalid_response
