@@ -107,3 +107,64 @@ async def test_connector_independence_on_failure():
     assert agg.connectors_failed == agg.connectors_queried
     # No results with actual data — every result carries an error
     assert all(r.error is not None for r in agg.results)
+
+
+@pytest.mark.asyncio
+async def test_connector_mixed_success_and_failure():
+    """Mixed connector results: successful connectors' results are preserved
+    while failed connectors are recorded accurately."""
+    from app.services.connector_manager import ConnectorManager
+
+    cm = ConnectorManager()
+    cm._ensure_initialized()
+
+    # Force some connectors to fail while others succeed
+    for conn in cm._connectors.values():
+        if conn.metadata.platform in ("github", "bluesky"):
+            # These will succeed normally
+            continue
+        async def _boom(*args, **kwargs):
+            raise RuntimeError("simulated failure")
+        conn.search = _boom
+
+    agg = await cm.run(IdentifierType.username, "octocat", depth="quick")
+    await cm.close()
+
+    # All connectors were attempted
+    assert agg.connectors_queried > 0
+    # Some failed, some succeeded
+    assert agg.connectors_failed > 0
+    assert agg.connectors_failed < agg.connectors_queried
+    # At least one successful result was preserved
+    successful_results = [r for r in agg.results if r.error is None]
+    assert len(successful_results) > 0
+    # All failed results carry an error
+    failed_results = [r for r in agg.results if r.error is not None]
+    assert len(failed_results) > 0
+    # Failed count matches: queried minus successful
+    assert agg.connectors_failed == agg.connectors_queried - len(successful_results)
+
+
+@pytest.mark.asyncio
+async def test_live_github_connector_integration():
+    """Live integration test against GitHub's public API.
+
+    This test is opt-in: set RUN_LIVE_TESTS=1 to run it. It is skipped by
+    default in CI to avoid depending on external services.
+    """
+    import os
+    if os.environ.get("RUN_LIVE_TESTS") != "1":
+        pytest.skip("Live integration tests disabled. Set RUN_LIVE_TESTS=1 to enable.")
+
+    from app.connectors.github import GitHubConnector
+
+    connector = GitHubConnector()
+    result = await connector.search(IdentifierType.username, "octocat")
+    await connector.close()
+
+    assert result.error is None, result.error
+    assert result.discovery_status == DiscoveryStatus.found
+    assert result.source_verification_status == SourceVerificationStatus.verified
+    assert result.username == "octocat"
+    assert result.profile_url == "https://github.com/octocat"
+    assert result.confidence > 0

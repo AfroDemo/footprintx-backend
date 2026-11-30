@@ -146,7 +146,7 @@ async def export_investigation(
             "generatedAt": _utc_now().isoformat(),
             "generator": "FootprintX v0.1.0 (FastAPI backend)",
             "schemaVersion": "1.0",
-            "classification": "DEMONSTRATION — PUBLIC SOURCES ONLY",
+            "classification": "LOCAL DEVELOPMENT — PUBLIC SOURCES ONLY",
             "disclaimer": (
                 "A matching username does not establish that accounts belong "
                 "to the same individual. All results require manual verification."

@@ -51,12 +51,7 @@ class MastodonConnector(BaseConnector):
                 error="Mastodon connector only supports username lookups.",
             )
 
-        now = time.monotonic()
-        if self._last_request is not None:
-            elapsed = now - self._last_request
-            if elapsed < 2.0:
-                await self._rate_limit(2.0 - elapsed)
-        self._last_request = time.monotonic()
+        await self._rate_limit(2.0)
 
         acct = value if "@" in value else f"{value}@mastodon.social"
         url = (

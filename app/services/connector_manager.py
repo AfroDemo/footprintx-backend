@@ -125,8 +125,50 @@ class ConnectorManager:
             for connector in candidates
         ]
         executions: list[ConnectorExecution] = []
+        try:
+            # Enforce the overall investigation deadline. When the deadline
+            # expires, cancel any still-pending connector tasks but preserve
+            # results that have already returned successfully.
+            await asyncio.wait_for(
+                self._await_all_tasks(tasks),
+                timeout=settings.connector_total_timeout,
+            )
+        except TimeoutError:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            # Wait for cancelled tasks to finish cancelling
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Collect results from all connectors that completed (whether or not
+        # the overall deadline elapsed).
         for connector, task in zip(candidates, tasks, strict=False):
-            result = await task
+            try:
+                result = task.result()
+            except asyncio.CancelledError:
+                result = ConnectorResult(
+                    platform=connector.metadata.platform,
+                    source=connector.metadata.name,
+                    source_url=connector.metadata.docs_url or "",
+                    discovery_method=connector.metadata.name.lower().replace(" ", "_"),
+                    discovery_status=DiscoveryStatus.error,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
+                    confidence=0,
+                    error="Connector timed out",
+                )
+            except Exception:  # noqa: BLE001 — connector must never abort the run
+                result = ConnectorResult(
+                    platform=connector.metadata.platform,
+                    source=connector.metadata.name,
+                    source_url=connector.metadata.docs_url or "",
+                    discovery_method=connector.metadata.name.lower().replace(" ", "_"),
+                    discovery_status=DiscoveryStatus.error,
+                    source_verification_status=SourceVerificationStatus.unverified,
+                    identity_confidence=IdentityConfidence.low,
+                    confidence=0,
+                    error="Connector raised an unexpected exception",
+                )
             executions.append(
                 ConnectorExecution(
                     metadata=connector.metadata,
@@ -146,6 +188,12 @@ class ConnectorManager:
 
         aggregated.total_duration_ms = int((time.monotonic() - start) * 1000)
         return aggregated
+
+    async def _await_all_tasks(
+        self, tasks: list[asyncio.Task[ConnectorResult | None]]
+    ) -> None:
+        """Wait for all connector tasks to complete."""
+        await asyncio.gather(*tasks)
 
     async def _run_one(
         self,

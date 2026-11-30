@@ -49,12 +49,7 @@ class KeybaseConnector(BaseConnector):
                 error="Keybase connector supports username and email lookups only.",
             )
 
-        now = time.monotonic()
-        if self._last_request is not None:
-            elapsed = now - self._last_request
-            if elapsed < 1.0:
-                await self._rate_limit(1.0 - elapsed)
-        self._last_request = time.monotonic()
+        await self._rate_limit(1.0)
 
         url = (
             "https://keybase.io/_/api/1.0/user/lookup.json"
