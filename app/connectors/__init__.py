@@ -3,6 +3,7 @@
 from app.connectors.base import BaseConnector
 from app.connectors.bluesky import BlueskyConnector
 from app.connectors.github import GitHubConnector
+from app.connectors.gravatar import GravatarConnector
 from app.connectors.hackernews import HackerNewsConnector
 from app.connectors.keybase import KeybaseConnector
 from app.connectors.mastodon import MastodonConnector
@@ -17,4 +18,5 @@ CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "hackernews": HackerNewsConnector,
     "npm": NpmConnector,
     "keybase": KeybaseConnector,
+    "gravatar": GravatarConnector,
 }
