@@ -94,11 +94,17 @@ class ConnectorManager:
         value: str,
         depth: str = "standard",
         enabled_only: bool = True,
+        selected_connectors: list[str] | None = None,
     ) -> AggregatedResult:
         """Run applicable connectors and aggregate results.
 
         Connectors that don't support the identifier type are skipped.
         Results are independent — a failure in one does not affect others.
+
+        If ``selected_connectors`` is provided, only those connectors
+        (filtered by identifier-type support and the depth limit) are run.
+        Otherwise, all enabled matching connectors are run up to the depth
+        limit.
         """
         self._ensure_initialized()
         start = time.monotonic()
@@ -108,9 +114,12 @@ class ConnectorManager:
         # Select connectors that support this identifier type, in priority order,
         # capped by the depth limit.
         candidates: list[BaseConnector] = []
+        selected_set = set(selected_connectors) if selected_connectors else None
         for platform in CONNECTOR_ORDER:
             connector = self._connectors.get(platform)
             if connector is None:
+                continue
+            if selected_set is not None and platform not in selected_set:
                 continue
             if enabled_only and not connector.metadata.enabled:
                 continue

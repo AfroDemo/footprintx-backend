@@ -35,6 +35,7 @@ class InvestigationORM(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     connectors_queried: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     connectors_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    connectors_selected: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     results: Mapped[list["DiscoveryResultORM"]] = relationship(

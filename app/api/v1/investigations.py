@@ -58,13 +58,33 @@ async def create_investigation(
     if validation_error is not None:
         raise HTTPException(status_code=400, detail=validation_error)
 
+    # Validate connector selection
+    connectors = payload.connectors
+    if connectors is not None:
+        if len(connectors) == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one connector must be selected.",
+            )
+        available = {c.metadata.platform for c in cm.get_enabled()}
+        unknown = [c for c in connectors if c not in available]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown connector(s): {', '.join(unknown)}",
+            )
+
     service = InvestigationService(session, cm)
-    investigation = await service.create_and_run(
-        identifier_type=payload.type,
-        identifier_value=payload.value.strip(),
-        identifier_normalized=normalized,
-        depth=payload.depth,
-    )
+    try:
+        investigation = await service.create_and_run(
+            identifier_type=payload.type,
+            identifier_value=payload.value.strip(),
+            identifier_normalized=normalized,
+            depth=payload.depth,
+            connectors=connectors,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return InvestigationRunResponse(investigation=InvestigationOut.from_orm(investigation))
 
 

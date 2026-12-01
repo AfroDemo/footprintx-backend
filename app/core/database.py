@@ -1,7 +1,9 @@
 """SQLAlchemy async database engine and session management."""
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -36,3 +38,21 @@ async def init_db() -> None:
     """Create all tables defined on the declarative base."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Backward-compatible migration: add connectors_selected column if missing
+        await conn.run_sync(_add_connectors_selected_column)
+
+
+def _add_connectors_selected_column(conn: Any) -> None:
+    """Add connectors_selected column to investigations table if missing.
+
+    Safe to run repeatedly. Historical records keep NULL (unknown) for this
+    column; no retroactive values are assigned.
+    """
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    existing = {col["name"] for col in inspector.get_columns("investigations")}
+    if "connectors_selected" not in existing:
+        conn.execute(
+            text("ALTER TABLE investigations ADD COLUMN connectors_selected TEXT")
+        )

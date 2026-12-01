@@ -123,11 +123,30 @@ class InvestigationService:
         identifier_normalized: str,
         depth: str,
         operator: str = "system",
+        connectors: list[str] | None = None,
     ) -> InvestigationORM:
         """Create an investigation record, run connectors, and persist results."""
 
         existing = await self.list_investigations()
         inv_id = next_investigation_id([inv.id for inv in existing])
+
+        # Default connector set when none are explicitly selected.
+        default_connectors = ["github", "keybase"]
+        effective_connectors = connectors if connectors else default_connectors
+
+        # Validate explicit selection against depth limit.
+        # Depth limits cap how many connectors can run; we never silently
+        # drop explicitly selected connectors.
+        depth_limits = {"quick": 3, "standard": 5, "deep": 7}
+        depth_limit = depth_limits.get(depth, depth_limits["standard"])
+        if connectors is not None and len(effective_connectors) > depth_limit:
+            raise ValueError(
+                f"Too many connectors selected ({len(effective_connectors)}). "
+                f"The '{depth}' depth allows at most {depth_limit} connectors."
+            )
+
+        # Persist the selected connector set as a comma-separated string
+        connectors_selected = ",".join(effective_connectors)
 
         investigation = InvestigationORM(
             id=inv_id,
@@ -137,6 +156,7 @@ class InvestigationService:
             status="running",
             depth=depth,
             operator=operator,
+            connectors_selected=connectors_selected,
         )
         self.session.add(investigation)
         await self.session.flush()
@@ -146,6 +166,7 @@ class InvestigationService:
                 identifier_type=IdentifierType(identifier_type),
                 value=identifier_normalized,
                 depth=depth,
+                selected_connectors=effective_connectors,
             )
         except Exception:  # noqa: BLE001 — never leave investigation hanging
             investigation.status = "failed"

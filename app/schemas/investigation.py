@@ -153,6 +153,7 @@ class InvestigationCreate(BaseModel):
     type: str
     value: str
     depth: str = "standard"
+    connectors: list[str] | None = None
 
 
 class Investigation(InvestigationBase):
@@ -181,6 +182,7 @@ class InvestigationOut(BaseModel):
     operator: str | None = None
     connectorsQueried: int
     connectorsFailed: int
+    connectorsSelected: list[str] | None = None
     results: list[DiscoveryResultOut]
     summary: str | None = None
 
@@ -203,6 +205,9 @@ class InvestigationOut(BaseModel):
             operator=inv.operator,
             connectorsQueried=inv.connectors_queried,
             connectorsFailed=inv.connectors_failed,
+            connectorsSelected=(
+                inv.connectors_selected.split(",") if inv.connectors_selected else None
+            ),
             results=[DiscoveryResultOut.from_orm_result(r) for r in inv.results],
             summary=inv.summary,
         )
@@ -215,6 +220,7 @@ class InvestigationListItem(BaseModel):
     depth: str
     connectorsQueried: int
     connectorsFailed: int
+    connectorsSelected: list[str] | None = None
     resultsCount: int
     foundCount: int
     notFoundCount: int
@@ -248,6 +254,9 @@ class InvestigationListItem(BaseModel):
             depth=inv.depth,
             connectorsQueried=inv.connectors_queried,
             connectorsFailed=inv.connectors_failed,
+            connectorsSelected=(
+                inv.connectors_selected.split(",") if inv.connectors_selected else None
+            ),
             resultsCount=len(results),
             foundCount=found,
             notFoundCount=not_found,

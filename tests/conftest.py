@@ -67,6 +67,7 @@ def mock_connector_run():
         value: str,
         depth: str = "standard",
         enabled_only: bool = True,
+        selected_connectors: list[str] | None = None,
     ) -> AggregatedResult:
         return AggregatedResult(
             results=[
